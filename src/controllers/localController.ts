@@ -1,0 +1,85 @@
+import { Request, Response } from 'express';
+import pool from '../db';
+import { RowDataPacket, ResultSetHeader } from 'mysql2';
+
+export const getLocals = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM Local ORDER BY createdAt DESC');
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: 'Error obteniendo locales' });
+  }
+};
+
+export const createLocal = async (req: Request, res: Response): Promise<void> => {
+  const { nombre, cupoMaximoMensual } = req.body;
+  try {
+    const cupo = parseInt(cupoMaximoMensual) || 0;
+    const [result] = await pool.query<ResultSetHeader>(
+      'INSERT INTO Local (nombre, cupoMaximoMensual, createdAt, updatedAt) VALUES (?, ?, NOW(), NOW())',
+      [nombre, cupo]
+    );
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM Local WHERE id = ?', [result.insertId]);
+    res.status(201).json(rows[0]);
+  } catch (error) {
+    res.status(500).json({ error: 'Error creando local' });
+  }
+};
+
+export const updateLocal = async (req: Request, res: Response): Promise<void> => {
+  const { id } = req.params;
+  const { nombre, cupoMaximoMensual } = req.body;
+  try {
+    const cupo = parseInt(cupoMaximoMensual as string) || 0;
+    await pool.query(
+      'UPDATE Local SET nombre = ?, cupoMaximoMensual = ?, updatedAt = NOW() WHERE id = ?',
+      [nombre, cupo, parseInt(id as string)]
+    );
+    const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM Local WHERE id = ?', [parseInt(id as string)]);
+    res.json(rows[0]);
+  } catch (error) {
+    res.status(500).json({ error: 'Error actualizando local' });
+  }
+};
+
+export const deleteLocal = async (req: Request, res: Response): Promise<void> => {
+  const { id } = req.params;
+  try {
+    await pool.query('DELETE FROM Local WHERE id = ?', [parseInt(id as string)]);
+    res.json({ message: 'Local eliminado exitosamente' });
+  } catch (error) {
+    res.status(500).json({ error: 'Error eliminando local' });
+  }
+};
+
+export const getMyLocal = async (req: any, res: Response): Promise<void> => {
+  const localId = req.user?.localId;
+  if (!localId) {
+    res.status(404).json({ error: 'Usuario no asignado a un local' });
+    return;
+  }
+  try {
+    const [localRows] = await pool.query<RowDataPacket[]>('SELECT * FROM Local WHERE id = ?', [localId]);
+    const local = localRows[0] as any;
+    
+    if (!local) {
+      res.status(404).json({ error: 'Local no encontrado' });
+      return;
+    }
+    
+    // Contar uso actual del mes
+    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59, 999);
+    
+    const [countRows] = await pool.query<RowDataPacket[]>(
+      'SELECT COUNT(*) as count FROM Record WHERE localId = ? AND fechaIngreso >= ? AND fechaIngreso <= ?',
+      [localId, startOfMonth, endOfMonth]
+    );
+    const used = countRows[0]?.count || 0;
+
+    res.json({ local, used, available: local.cupoMaximoMensual - used });
+  } catch (error) {
+    res.status(500).json({ error: 'Error obteniendo info del local' });
+  }
+};
+
