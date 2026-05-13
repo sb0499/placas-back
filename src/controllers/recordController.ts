@@ -3,6 +3,7 @@ import { AuthRequest } from '../middlewares/authMiddleware';
 import pool from '../db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import ExcelJS from 'exceljs';
+import { sendPlateRegistrationEmail } from '../services/emailService';
 
 const fetchRecordsWithRelations = async (startDate?: string, endDate?: string) => {
   let query = `
@@ -54,7 +55,7 @@ export const getRecords = async (req: AuthRequest, res: Response): Promise<void>
 };
 
 export const createRecord = async (req: AuthRequest, res: Response): Promise<void> => {
-  const { numero, apellidosNombres, placa, tipoVehiculo, fechaIngreso } = req.body;
+  const { numero, apellidosNombres, placa, tipoVehiculo } = req.body;
   const userId = req.user?.id;
   const localId = req.user?.localId;
 
@@ -72,20 +73,15 @@ export const createRecord = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
+    const [userRows] = await pool.query<RowDataPacket[]>('SELECT email FROM User WHERE id = ?', [userId]);
+    const user = userRows[0] as any;
+
     const now = new Date();
     const dayOfWeek = now.getDay() || 7; // Convertir Domingo de 0 a 7
     const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1);
     const endOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 7, 23, 59, 59, 999);
 
-    const fechaIngresoDate = new Date(fechaIngreso);
-    
-    // Configurar startOfToday como límite inferior
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    
-    if (fechaIngresoDate < startOfToday) {
-      res.status(400).json({ error: 'No se permiten registrar fechas pasadas.' });
-      return;
-    }
+    const fechaIngresoDate = now; // Quemamos la fecha y hora del sistema servidor
 
     const [countRows] = await pool.query<RowDataPacket[]>(
       'SELECT COUNT(*) as count FROM Record WHERE localId = ? AND fechaIngreso >= ? AND fechaIngreso <= ?',
@@ -98,19 +94,30 @@ export const createRecord = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
+    const [existingPlateRows] = await pool.query<RowDataPacket[]>(
+      'SELECT id FROM Record WHERE placa = ? AND fechaIngreso >= ? AND fechaIngreso <= ?',
+      [placa.toUpperCase(), startOfWeek, endOfWeek]
+    );
+    if (existingPlateRows.length > 0) {
+      res.status(400).json({ error: 'Esta placa ya se encuentra registrada para esta semana.' });
+      return;
+    }
+
     const insertQuery = `
       INSERT INTO Record (numero, apellidosNombres, placa, tipoVehiculo, fechaIngreso, localId, userId, createdAt)
       VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
     `;
     const [result] = await pool.query<ResultSetHeader>(insertQuery, [
       parseInt(numero),
-      apellidosNombres,
-      placa,
+      apellidosNombres.toUpperCase(),
+      placa.toUpperCase(),
       tipoVehiculo,
-      new Date(fechaIngreso),
+      fechaIngresoDate,
       localId,
       userId
     ]);
+
+    await sendPlateRegistrationEmail(user.email, local.nombre, placa.toUpperCase(), fechaIngresoDate);
 
     const [newRecordRows] = await pool.query<RowDataPacket[]>('SELECT * FROM Record WHERE id = ?', [result.insertId]);
     res.status(201).json(newRecordRows[0]);
@@ -158,6 +165,57 @@ export const downloadExcel = async (req: AuthRequest, res: Response): Promise<vo
     res.end();
   } catch (error) {
     res.status(500).json({ error: 'Error generando reporte excel' });
+  }
+};
+
+export const getMyRecords = async (req: AuthRequest, res: Response): Promise<void> => {
+  const localId = req.user?.localId;
+  if (!localId) {
+    res.status(403).json({ error: 'Usuario no asignado a un local' });
+    return;
+  }
+
+  try {
+    const { startDate, endDate } = req.query;
+    let query = 'SELECT * FROM Record WHERE localId = ?';
+    const params: any[] = [localId];
+
+    if (startDate && endDate) {
+      query += ' AND fechaIngreso >= ? AND fechaIngreso <= ?';
+      params.push(new Date(startDate as string), new Date(endDate as string));
+    }
+    
+    query += ' ORDER BY fechaIngreso DESC';
+    const [rows] = await pool.query(query, params);
+    res.json(rows);
+  } catch (error) {
+    res.status(500).json({ error: 'Error obteniendo registros' });
+  }
+};
+
+export const deleteRecord = async (req: AuthRequest, res: Response): Promise<void> => {
+  const { id } = req.params;
+  const localId = req.user?.localId;
+  const role = req.user?.role;
+
+  try {
+    const [recordRows] = await pool.query<RowDataPacket[]>('SELECT * FROM Record WHERE id = ?', [id]);
+    const record = recordRows[0];
+
+    if (!record) {
+      res.status(404).json({ error: 'Registro no encontrado' });
+      return;
+    }
+
+    if (role !== 'ADMIN' && role !== 'SUPERADMIN' && record.localId !== localId) {
+      res.status(403).json({ error: 'No tienes permisos para eliminar este registro' });
+      return;
+    }
+
+    await pool.query('DELETE FROM Record WHERE id = ?', [id]);
+    res.json({ message: 'Registro eliminado exitosamente' });
+  } catch (error) {
+    res.status(500).json({ error: 'Error eliminando registro' });
   }
 };
 

@@ -1,8 +1,10 @@
 import { Router } from 'express';
-import { getLocals, createLocal, updateLocal, deleteLocal, getMyLocal } from '../controllers/localController';
+import { getLocals, createLocal, updateLocal, deleteLocal, getMyLocal, getAvailableLocals } from '../controllers/localController';
 import { authenticateToken, requireAdmin } from '../middlewares/authMiddleware';
 
 const router = Router();
+
+router.get('/available', getAvailableLocals);
 
 router.use(authenticateToken);
 

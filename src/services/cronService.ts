@@ -9,6 +9,16 @@ export const setupCronJobs = () => {
     console.log('[Cron] Ejecutando tarea semanal de envío de reportes...');
     await sendWeeklyReport();
   });
+
+  cron.schedule('0 0 * * 1', async () => {
+    console.log('[Cron] Reiniciando estado de documentosEntregados a FALSE para todos los locales...');
+    try {
+      await pool.query('UPDATE Local SET documentosEntregados = FALSE');
+      console.log('[Cron] Estado de documentos reiniciado exitosamente.');
+    } catch (error) {
+      console.error('[Cron] Error reiniciando estado de documentos:', error);
+    }
+  });
 };
 
 export const sendWeeklyReport = async () => {
@@ -25,7 +35,7 @@ export const sendWeeklyReport = async () => {
       FROM Record r
       LEFT JOIN Local l ON r.localId = l.id
       LEFT JOIN User u ON r.userId = u.id
-      WHERE r.fechaIngreso >= ? AND r.fechaIngreso <= ?
+      WHERE r.fechaIngreso >= ? AND r.fechaIngreso <= ? AND l.documentosEntregados = TRUE
       ORDER BY r.fechaIngreso DESC
     `;
     const [rows] = await pool.query<RowDataPacket[]>(query, [startDate, endDate]);

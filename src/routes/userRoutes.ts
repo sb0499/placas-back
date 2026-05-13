@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { getUsers, createUser, deleteUser } from '../controllers/userController';
-import { authenticateToken, requireAdmin } from '../middlewares/authMiddleware';
+import { authenticateToken, requireSuperadmin } from '../middlewares/authMiddleware';
 
 const router = Router();
 
-router.use(authenticateToken, requireAdmin);
+router.use(authenticateToken, requireSuperadmin);
 
 router.get('/', getUsers);
 router.post('/', createUser);

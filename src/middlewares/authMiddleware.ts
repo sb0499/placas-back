@@ -29,15 +29,23 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
 };
 
 export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction): void => {
-  if (req.user?.role !== 'ADMIN') {
-    res.status(403).json({ error: 'Se requieren permisos de administrador.' });
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'SUPERADMIN') {
+    res.status(403).json({ error: 'Acceso denegado. Se requiere rol ADMIN o SUPERADMIN.' });
+    return;
+  }
+  next();
+};
+
+export const requireSuperadmin = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  if (req.user?.role !== 'SUPERADMIN') {
+    res.status(403).json({ error: 'Acceso denegado. Se requiere rol SUPERADMIN.' });
     return;
   }
   next();
 };
 
 export const requireAdminOrUrba = (req: AuthRequest, res: Response, next: NextFunction): void => {
-  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'URBA') {
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'SUPERADMIN' && req.user?.role !== 'URBA') {
     res.status(403).json({ error: 'Se requieren permisos adecuados para esta acción.' });
     return;
   }
