@@ -12,11 +12,11 @@ export const getLocals = async (req: Request, res: Response): Promise<void> => {
 };
 
 export const createLocal = async (req: Request, res: Response): Promise<void> => {
-  const { nombre, cupoMaximoMensual } = req.body;
+  const { nombre, cupoMaximoSemanal } = req.body;
   try {
-    const cupo = parseInt(cupoMaximoMensual) || 0;
+    const cupo = parseInt(cupoMaximoSemanal) || 0;
     const [result] = await pool.query<ResultSetHeader>(
-      'INSERT INTO Local (nombre, cupoMaximoMensual, createdAt, updatedAt) VALUES (?, ?, NOW(), NOW())',
+      'INSERT INTO Local (nombre, cupoMaximoSemanal, createdAt, updatedAt) VALUES (?, ?, NOW(), NOW())',
       [nombre, cupo]
     );
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM Local WHERE id = ?', [result.insertId]);
@@ -28,11 +28,11 @@ export const createLocal = async (req: Request, res: Response): Promise<void> =>
 
 export const updateLocal = async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
-  const { nombre, cupoMaximoMensual } = req.body;
+  const { nombre, cupoMaximoSemanal } = req.body;
   try {
-    const cupo = parseInt(cupoMaximoMensual as string) || 0;
+    const cupo = parseInt(cupoMaximoSemanal as string) || 0;
     await pool.query(
-      'UPDATE Local SET nombre = ?, cupoMaximoMensual = ?, updatedAt = NOW() WHERE id = ?',
+      'UPDATE Local SET nombre = ?, cupoMaximoSemanal = ?, updatedAt = NOW() WHERE id = ?',
       [nombre, cupo, parseInt(id as string)]
     );
     const [rows] = await pool.query<RowDataPacket[]>('SELECT * FROM Local WHERE id = ?', [parseInt(id as string)]);
@@ -67,17 +67,19 @@ export const getMyLocal = async (req: any, res: Response): Promise<void> => {
       return;
     }
     
-    // Contar uso actual del mes
-    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59, 999);
+    // Contar uso actual de la semana
+    const now = new Date();
+    const dayOfWeek = now.getDay() || 7; // Convertir Domingo de 0 a 7
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1);
+    const endOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 7, 23, 59, 59, 999);
     
     const [countRows] = await pool.query<RowDataPacket[]>(
       'SELECT COUNT(*) as count FROM Record WHERE localId = ? AND fechaIngreso >= ? AND fechaIngreso <= ?',
-      [localId, startOfMonth, endOfMonth]
+      [localId, startOfWeek, endOfWeek]
     );
     const used = countRows[0]?.count || 0;
 
-    res.json({ local, used, available: local.cupoMaximoMensual - used });
+    res.json({ local, used, available: local.cupoMaximoSemanal - used });
   } catch (error) {
     res.status(500).json({ error: 'Error obteniendo info del local' });
   }

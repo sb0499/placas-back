@@ -8,7 +8,7 @@ export const getUsers = async (req: Request, res: Response): Promise<void> => {
     const query = `
       SELECT 
         u.id, u.email, u.role, u.localId, u.createdAt, u.updatedAt,
-        l.id AS local_id, l.nombre AS local_nombre, l.cupoMaximoMensual AS local_cupoMaximoMensual
+        l.id AS local_id, l.nombre AS local_nombre, l.cupoMaximoSemanal AS local_cupoMaximoSemanal
       FROM User u
       LEFT JOIN Local l ON u.localId = l.id
       ORDER BY u.createdAt DESC
@@ -25,7 +25,7 @@ export const getUsers = async (req: Request, res: Response): Promise<void> => {
       local: row.local_id ? {
         id: row.local_id,
         nombre: row.local_nombre,
-        cupoMaximoMensual: row.local_cupoMaximoMensual
+        cupoMaximoSemanal: row.local_cupoMaximoSemanal
       } : null
     }));
 

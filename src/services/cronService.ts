@@ -5,7 +5,6 @@ import pool from '../db';
 import { RowDataPacket } from 'mysql2';
 
 export const setupCronJobs = () => {
-  // Ejecutar todos los domingos a las 23:00
   cron.schedule('0 23 * * 0', async () => {
     console.log('[Cron] Ejecutando tarea semanal de envío de reportes...');
     await sendWeeklyReport();
@@ -36,7 +35,6 @@ export const sendWeeklyReport = async () => {
       return;
     }
 
-    // Generar Excel en memoria
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Registros Semanales');
 
@@ -66,7 +64,6 @@ export const sendWeeklyReport = async () => {
 
     const buffer = await workbook.xlsx.writeBuffer();
 
-    // Configurar Nodemailer
     const transporter = nodemailer.createTransport({
       host: process.env.MAIL_HOST,
       port: Number(process.env.MAIL_PORT),
@@ -77,7 +74,6 @@ export const sendWeeklyReport = async () => {
       },
     });
 
-    // Enviar correo
     await transporter.sendMail({
       from: process.env.MAIL_USER,
       to: process.env.EMAIL_TO,

@@ -35,3 +35,11 @@ export const requireAdmin = (req: AuthRequest, res: Response, next: NextFunction
   }
   next();
 };
+
+export const requireAdminOrUrba = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'URBA') {
+    res.status(403).json({ error: 'Se requieren permisos adecuados para esta acción.' });
+    return;
+  }
+  next();
+};

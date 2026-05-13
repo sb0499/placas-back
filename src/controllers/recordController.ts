@@ -4,18 +4,25 @@ import pool from '../db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import ExcelJS from 'exceljs';
 
-const fetchRecordsWithRelations = async () => {
-  const query = `
+const fetchRecordsWithRelations = async (startDate?: string, endDate?: string) => {
+  let query = `
     SELECT 
       r.id, r.numero, r.apellidosNombres, r.placa, r.tipoVehiculo, r.fechaIngreso, r.localId, r.userId, r.createdAt,
-      l.id AS local_id, l.nombre AS local_nombre, l.cupoMaximoMensual AS local_cupoMaximoMensual,
+      l.id AS local_id, l.nombre AS local_nombre, l.cupoMaximoSemanal AS local_cupoMaximoSemanal,
       u.email AS user_email
     FROM Record r
     LEFT JOIN Local l ON r.localId = l.id
     LEFT JOIN User u ON r.userId = u.id
-    ORDER BY r.fechaIngreso DESC
   `;
-  const [rows] = await pool.query<RowDataPacket[]>(query);
+  const params: any[] = [];
+  
+  if (startDate && endDate) {
+    query += ` WHERE r.fechaIngreso >= ? AND r.fechaIngreso <= ? `;
+    params.push(new Date(startDate), new Date(endDate));
+  }
+  
+  query += ` ORDER BY r.fechaIngreso DESC `;
+  const [rows] = await pool.query<RowDataPacket[]>(query, params);
   return rows.map((row: any) => ({
     id: row.id,
     numero: row.numero,
@@ -29,7 +36,7 @@ const fetchRecordsWithRelations = async () => {
     local: {
       id: row.local_id,
       nombre: row.local_nombre,
-      cupoMaximoMensual: row.local_cupoMaximoMensual
+      cupoMaximoSemanal: row.local_cupoMaximoSemanal
     },
     user: {
       email: row.user_email
@@ -65,17 +72,29 @@ export const createRecord = async (req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
-    const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    const endOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59, 999);
+    const now = new Date();
+    const dayOfWeek = now.getDay() || 7; // Convertir Domingo de 0 a 7
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 1);
+    const endOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 7, 23, 59, 59, 999);
+
+    const fechaIngresoDate = new Date(fechaIngreso);
+    
+    // Configurar startOfToday como límite inferior
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    
+    if (fechaIngresoDate < startOfToday) {
+      res.status(400).json({ error: 'No se permiten registrar fechas pasadas.' });
+      return;
+    }
 
     const [countRows] = await pool.query<RowDataPacket[]>(
       'SELECT COUNT(*) as count FROM Record WHERE localId = ? AND fechaIngreso >= ? AND fechaIngreso <= ?',
-      [localId, startOfMonth, endOfMonth]
+      [localId, startOfWeek, endOfWeek]
     );
     const count = countRows[0]?.count || 0;
 
-    if (count >= local.cupoMaximoMensual) {
-      res.status(403).json({ error: `El local ha excedido su cupo máximo mensual de ${local.cupoMaximoMensual} vehículos.` });
+    if (count >= local.cupoMaximoSemanal) {
+      res.status(403).json({ error: `El local ha excedido su cupo máximo semanal de ${local.cupoMaximoSemanal} vehículos.` });
       return;
     }
 
@@ -102,7 +121,8 @@ export const createRecord = async (req: AuthRequest, res: Response): Promise<voi
 
 export const downloadExcel = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const records = await fetchRecordsWithRelations();
+    const { startDate, endDate } = req.query;
+    const records = await fetchRecordsWithRelations(startDate as string, endDate as string);
 
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Registros');

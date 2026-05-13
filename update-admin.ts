@@ -3,7 +3,7 @@ import pool from './src/db';
 async function main() {
   await pool.query(
     'UPDATE User SET password = ? WHERE email = ?',
-    ['$2b$10$bpdpgvs3hMeQd4ughkggUudE9UuRs/sgwAK65a87zSeypSjvGig5.', 'admin@admin.com']
+    ['$2a$12$2kvCMrODTJHxOuIO5KHPB.CErvc3los1F/CP5bB0KxAc.CR5pAuM2', 'admin@admin.com']
   );
   console.log("Contraseña del administrador actualizada correctamente.");
 }
